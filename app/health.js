@@ -85,8 +85,8 @@ function medForm(id) {
 }
 
 /* ======================= ДНЕВНИК ======================= */
-const slider = (id, v) => `<div class="range-row"><input id="${id}" class="rng" type="range" min="1" max="10" step="1" value="${v}" style="--p:${(v - 1) / 9 * 100}%" oninput="rngUpd(this)"><output>${v}</output></div><div class="scale">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<span>${n}</span>`).join('')}</div>`;
-window.rngUpd = el => { el.style.setProperty('--p', ((el.value - 1) / 9 * 100) + '%'); el.nextElementSibling.textContent = el.value; if (el.id === 'd-mood') $('#mo-e').textContent = moodEmo(+el.value); else $('#en-e').textContent = enEmo(+el.value); };
+const slider = (id, v) => `<div class="range-row"><div class="rng-wrap"><input id="${id}" class="rng" type="range" min="1" max="10" step="1" value="${v}" style="--p:${(v - 1) / 9 * 100}%" oninput="rngUpd(this)"><div class="scale">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<span>${n}</span>`).join('')}</div></div><output>${v}</output></div>`;
+window.rngUpd = el => { el.style.setProperty('--p', ((el.value - 1) / 9 * 100) + '%'); el.closest('.range-row').querySelector('output').textContent = el.value; if (el.id === 'd-mood') $('#mo-e').textContent = moodEmo(+el.value); else $('#en-e').textContent = enEmo(+el.value); };
 const moodEmo = v => v <= 2 ? '😣' : v <= 4 ? '😕' : v <= 6 ? '😐' : v <= 8 ? '🙂' : '😄';
 const enEmo = v => v <= 3 ? '🪫' : v <= 7 ? '🔋' : '⚡️';
 VIEWS.diary = function () {
