@@ -347,14 +347,17 @@ async function runVoice(payload) {
   const btn = $('#recbtn'); if (btn) btn.style.opacity = .5;
   toast('Разбираю…');
   try {
-    const ctx = { today: today(), accounts: list('account').map(a => ({ name: a.name, currency: a.currency })), categories: [...allCats()] };
-    const p = await api('voice', Object.assign({}, payload, { context: ctx }));
+    const mode = FORM && FORM.mode === 'task' ? 'task' : 'tx';
+    const ctx = mode === 'task'
+      ? { today: today(), weekday: parse(today()).toLocaleDateString('ru-RU', { weekday: 'long' }), sections: sections().map(s => s.name) }
+      : { today: today(), accounts: list('account').map(a => ({ name: a.name, currency: a.currency })), categories: [...allCats()] };
+    const p = await api('voice', Object.assign({}, payload, { mode, context: ctx }));
     if (FORM) FORM.apply(p);
     toast(p.transcript ? '«' + p.transcript + '» — проверьте поля' : 'Готово — проверьте поля');
   } catch (e) { toast('Ошибка: ' + e.message); }
   if (btn) btn.style.opacity = 1;
 }
-ACT.parse = () => { const el = $('#vtext'); const text = el && el.value.trim(); if (!text) return toast('Напишите или наговорите операцию'); runVoice({ text }); };
+ACT.parse = () => { const el = $('#vtext'); const text = el && el.value.trim(); if (!text) return toast(FORM && FORM.mode === 'task' ? 'Напишите или наговорите задачу' : 'Напишите или наговорите операцию'); runVoice({ text }); };
 ACT.rec = async () => {
   if (REC) { try { REC.mr.stop(); } catch (e) {} return; }
   if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Микрофон недоступен. Продиктуйте через микрофон клавиатуры в поле и нажмите «Разобрать»');
