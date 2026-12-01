@@ -3,7 +3,7 @@
   --line:rgba(0,0,0,.07);--shadow:0 10px 34px rgba(30,30,70,.09);--input:rgba(120,120,140,.12);
   --c1:#34c759;--c2:#30d5c8;--red:#ff453a;--green:#26a84a;
 }
-body.dark{
+html.dark,body.dark{
   --bg:#000;--card:rgba(44,44,56,.62);--card-b:rgba(255,255,255,.09);--tx:#f5f5f7;--tx2:#9d9daa;
   --line:rgba(255,255,255,.08);--shadow:0 10px 34px rgba(0,0,0,.45);--input:rgba(255,255,255,.09);--green:#32d74b;
 }
@@ -15,7 +15,7 @@ body[data-tab=sport]{--c1:#ff9f0a;--c2:#ff453a}
 body[data-tab=tasks]{--c1:#0a84ff;--c2:#64d2ff}
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--tx);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
 .bg{position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:radial-gradient(60% 40% at 10% 0%,color-mix(in srgb,var(--c1) 28%,transparent),transparent 70%),
              radial-gradient(60% 40% at 100% 10%,color-mix(in srgb,var(--c2) 24%,transparent),transparent 70%)}
@@ -95,7 +95,7 @@ input[type=date],input[type=time]{min-width:0;max-width:100%;min-height:46px;dis
 .seg{display:flex;background:var(--input);border-radius:14px;padding:3px;margin-bottom:12px;gap:2px}
 .seg button{flex:1;padding:8px 4px;border-radius:11px;font-size:14px;font-weight:600;color:var(--tx2)}
 .seg button.on{background:var(--card-b);color:var(--tx);box-shadow:0 2px 8px rgba(0,0,0,.1)}
-body.dark .seg button.on{background:rgba(255,255,255,.16)}
+html.dark .seg button.on{background:rgba(255,255,255,.16)}
 .nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px}
 .nav b{font-size:17px;text-align:center;flex:1}
 .nav .arr{width:36px;height:36px;border-radius:12px;background:var(--card);border:1px solid var(--card-b);display:flex;align-items:center;justify-content:center}
@@ -128,7 +128,7 @@ body.dark .seg button.on{background:rgba(255,255,255,.16)}
 .backdrop{position:absolute;inset:0;background:rgba(0,0,0,.4);animation:fade .2s}
 .sheet{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow-y:auto;background:var(--bg);border-radius:28px 28px 0 0;padding:10px 16px calc(24px + env(safe-area-inset-bottom));
   max-width:560px;margin:0 auto;animation:up .25s ease}
-body.dark .sheet{background:#1b1b22}
+html.dark .sheet{background:#1b1b22}
 .grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 12px;background:rgba(128,128,140,.4)}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
 @keyframes fade{from{opacity:0}}
@@ -169,8 +169,9 @@ body.dark .sheet{background:#1b1b22}
 .stat{display:flex;gap:10px;margin-top:10px}
 .stat>div{flex:1;background:var(--input);border-radius:14px;padding:10px 12px}
 .stat b{display:block;font-size:20px}
-.range-row{display:flex;align-items:center;gap:10px}
-.range-row output{min-width:30px;text-align:center;font-weight:700;font-size:18px}
+.range-row{display:flex;align-items:flex-start;gap:10px}
+.rng-wrap{flex:1;min-width:0}
+.range-row output{min-width:30px;line-height:32px;text-align:center;font-weight:700;font-size:18px}
 
 #toast{position:fixed;left:50%;top:14px;transform:translate(-50%,-80px);z-index:99;max-width:90%;background:rgba(30,30,36,.92);color:#fff;
   padding:10px 16px;border-radius:16px;font-size:14px;transition:transform .3s;backdrop-filter:blur(10px)}
@@ -184,7 +185,8 @@ input.rng{-webkit-appearance:none;appearance:none;width:100%;height:32px;margin:
 .rng::-moz-range-track{height:10px;border-radius:6px;background:var(--input)}
 .rng::-moz-range-progress{height:10px;border-radius:6px;background:linear-gradient(90deg,var(--c1),var(--c2))}
 .rng::-moz-range-thumb{width:28px;height:28px;border-radius:50%;border:0;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3),inset 0 0 0 5px var(--c1)}
-.scale{display:flex;justify-content:space-between;padding:0 12px;margin-top:-2px;font-size:11px;color:var(--tx2)}
+.scale{display:flex;justify-content:space-between;padding:0 14px;margin-top:-2px;font-size:11px;color:var(--tx2)}
+.scale span{width:0;display:flex;justify-content:center}
 
 /* categories / chips */
 .card-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}

@@ -239,6 +239,7 @@ function render() {
 }
 function applyTheme() {
   const dark = tg && tg.colorScheme ? tg.colorScheme === 'dark' : window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.classList.toggle('dark', !!dark);
   document.body.classList.toggle('dark', !!dark);
   try { if (tg) { tg.setHeaderColor && tg.setHeaderColor(dark ? '#000000' : '#f2f2f7'); tg.setBackgroundColor && tg.setBackgroundColor(dark ? '#000000' : '#f2f2f7'); } } catch (e) {}
 }
