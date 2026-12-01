@@ -29,6 +29,6 @@ jobs:
           ARGS=""
           [ -n "$BOT_TOKEN" ] && ARGS="$ARGS BOT_TOKEN=$BOT_TOKEN"
           [ -n "$GEMINI_API_KEY" ] && ARGS="$ARGS GEMINI_API_KEY=$GEMINI_API_KEY"
-          if [ -n "$ARGS" ]; then supabase secrets set --project-ref "$PROJECT" $ARGS; else echo "Секреты не заданы в GitHub — используются те, что уже в Supabase"; fi
+          if [ -n "$ARGS" ]; then supabase secrets set --yes --project-ref "$PROJECT" $ARGS; else echo "Секреты не заданы в GitHub — используются те, что уже в Supabase"; fi
       - name: Деплой функции
-        run: supabase functions deploy api --project-ref "$PROJECT" --no-verify-jwt
+        run: supabase functions deploy api --yes --project-ref "$PROJECT" --no-verify-jwt --use-api
