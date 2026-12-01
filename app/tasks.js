@@ -34,7 +34,7 @@ VIEWS.tasks = function () {
   }
   return head('Дела', fmtDate(today())) + filt + secs +
     `<form id="qa" class="qa"><input id="qa-t" autocomplete="off" placeholder="Новая задача… (завтра, !!, #раздел)"><button class="btn" type="submit">${icon('plus', 22)}</button></form>` + body +
-    `<button class="fab" data-act="addTask">${icon('plus', 26)}</button>`;
+    `<button class="fab mic" data-act="micTask">${icon('mic', 22)}</button><button class="fab" data-act="addTask">${icon('plus', 26)}</button>`;
 };
 function taskRow(t) {
   const p = PRIO[t.prio || 0], s = secOf(tSec(t)), subs = t.subs || [], sd = subs.filter(x => x.done).length;
@@ -58,6 +58,7 @@ ACT.togTask = t => {
 };
 ACT.clearDone = async () => { if (await ask('Удалить все выполненные задачи?')) { del('task', list('task').filter(t => t.done && inSec(t)).map(t => t.id)); render(); } };
 ACT.addTask = () => taskForm();
+ACT.micTask = () => { taskForm(); setTimeout(() => ACT.rec(), 50); };
 ACT.editTask = t => taskForm(t.dataset.id);
 
 /* быстрый ввод: «купить молоко завтра !! #дом» */
@@ -82,7 +83,10 @@ function taskForm(id) {
   const old = id ? db.task[id] : null;
   const t = old ? Object.assign({}, old) : { title: '', notes: '', due: state.tFilter === 'today' ? today() : '', time: '', prio: 0, sectionId: state.tSection !== 'all' ? state.tSection : 'inbox', repeat: 'none', subs: [] };
   let subs = (t.subs || []).map(s => Object.assign({}, s));
-  openSheet(`<h3>${id ? 'Задача' : 'Новая задача'}</h3><form id="tf">
+  openSheet(`<h3>${id ? 'Задача' : 'Новая задача'}</h3>
+    <div class="voice"><button type="button" id="recbtn" data-act="rec">${icon('mic', 18)}<span id="reclbl">Сказать</span></button>
+      <input id="vtext" placeholder="или фразой: завтра в 10 позвонить в банк, срочно"><button type="button" class="btn small" data-act="parse">Разобрать</button></div>
+    <form id="tf">
     <label>Название<input name="title" required value="${esc(t.title)}" placeholder="Что нужно сделать?"></label>
     <label>Заметка<textarea name="notes" style="min-height:70px" placeholder="Подробности">${esc(t.notes || '')}</textarea></label>
     <div class="two"><label>Срок<input name="due" type="date" value="${t.due || ''}"></label><label>Время<input name="time" type="time" value="${t.time || ''}"></label></div>
@@ -101,6 +105,20 @@ function taskForm(id) {
       box.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { subs.splice(+b.dataset.x, 1); renderSubs(); });
     }
     renderSubs();
+    FORM = {
+      mode: 'task',
+      apply(p) {
+        if (!p) return;
+        if (p.title) E.title.value = p.title;
+        if (p.notes) E.notes.value = p.notes;
+        if (p.due && /^\d{4}-\d{2}-\d{2}$/.test(p.due)) E.due.value = p.due;
+        if (p.time && /^\d{1,2}:\d{2}$/.test(p.time)) E.time.value = p.time.padStart(5, '0');
+        if (p.prio != null && PRIO[+p.prio]) { const r = f.querySelector(`[name=prio][value="${+p.prio}"]`); if (r) r.checked = true; }
+        if (p.section) { const sc = sections().find(x => x.name.toLowerCase() === String(p.section).toLowerCase()); if (sc) E.sec.value = sc.id; }
+        if (p.repeat && REPEATS.some(r => r[0] === p.repeat)) E.repeat.value = p.repeat;
+        if (Array.isArray(p.subs) && p.subs.length) { subs = subs.concat(p.subs.filter(Boolean).map(x => ({ id: uid(), t: String(x), done: false }))); renderSubs(); }
+      }
+    };
     el.querySelector('#addsub').onclick = () => { subs.push({ id: uid(), t: '', done: false }); renderSubs(); const ins = el.querySelectorAll('#subs input[type=text]'); ins[ins.length - 1].focus(); };
     el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const n = +b.dataset.d; E.due.value = n < 0 ? '' : addDays(today(), n); });
     f.onsubmit = ev => {
