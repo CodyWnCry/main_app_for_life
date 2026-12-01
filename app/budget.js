@@ -13,7 +13,15 @@ function balances() {
   });
   return b;
 }
-function mkRt(cur, unit, actual) { return { cur, per: unit, actual, market: rate(unit, cur) }; }
+// Рыночный курс фиксируется в операции в момент добавления и при редактировании не меняется
+// (если валюты операции те же). Пересчитывается только при смене валютной пары.
+const lockedMarket = (old, cur, unit) => old && old.rt && old.rt.cur === cur && old.rt.per === unit && old.rt.market ? old.rt : null;
+function mkRt(cur, unit, actual, old) {
+  const lk = lockedMarket(old, cur, unit);
+  if (lk) return { cur, per: unit, actual, market: lk.market, marketAt: lk.marketAt || old.ts };
+  return { cur, per: unit, actual, market: rate(unit, cur), marketAt: rates ? rates.ts : null };
+}
+const fixedNote = (old, cur, unit) => { const lk = lockedMarket(old, cur, unit); if (!lk) return ''; const d = new Date(lk.marketAt || old.ts); return `<br><small>Рыночный курс зафиксирован ${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })} в ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</small>`; };
 // Цвет потери на курсе: до 5% — зелёный, 5–7% — жёлтый, от 7% — красный
 const lossCls = l => l == null ? '' : l < 5 ? 'pos' : l < 7 ? 'warn' : 'neg';
 function rateLine(cur, unit, actual, market, income) {
@@ -234,16 +242,18 @@ function txForm(id) {
       if (type === 'exchange') {
         const to = db.account[F('f-to').value], b = num(F('f-toamt').value);
         if (acc && to && acc.currency !== to.currency) {
-          const mk = rate(to.currency, acc.currency);
+          const lk = lockedMarket(old, acc.currency, to.currency), mk = lk ? lk.market : rate(to.currency, acc.currency);
           if (a && b) h = rateLine(acc.currency, to.currency, a / b, mk, false);
           else if (mk) h = `Рыночный курс: 1 ${to.currency} = ${rfmt(mk)} ${acc.currency}`;
+          if (h) h += fixedNote(old, acc.currency, to.currency);
         }
       } else {
         const cur = F('f-cur').value;
         if (acc && cur !== acc.currency) {
-          const mk = rate(cur, acc.currency), b = num(F('f-accamt').value);
+          const lk = lockedMarket(old, acc.currency, cur), mk = lk ? lk.market : rate(cur, acc.currency), b = num(F('f-accamt').value);
           if (a && b) h = rateLine(acc.currency, cur, b / a, mk, type === 'income');
           else if (mk) h = `Рыночный курс: 1 ${cur} = ${rfmt(mk)} ${acc.currency}` + (a ? ` · по рынку ≈ ${nf(a * mk)} ${sym(acc.currency)}` : '');
+          if (h) h += fixedNote(old, acc.currency, cur);
         }
       }
       F('f-info').innerHTML = h;
@@ -279,16 +289,21 @@ function txForm(id) {
         sync();
       }
     };
-    el.querySelector('#txf').onsubmit = ev => {
+    el.querySelector('#txf').onsubmit = async ev => {
       ev.preventDefault();
       const acc = db.account[F('f-acc').value], a = num(F('f-amt').value);
+      const pairCur = type === 'exchange' ? (db.account[F('f-to').value] || {}).currency : F('f-cur').value;
+      if (pairCur && pairCur !== acc.currency && !lockedMarket(old, acc.currency, pairCur) && rate(pairCur, acc.currency) == null) {
+        toast('Загружаю курс…'); await fetchRates(true);
+        if (rate(pairCur, acc.currency) == null) toast('Курс не загрузился — операция сохранится без рыночного курса');
+      }
       if (!a || a <= 0) return toast('Введите сумму');
       const t = { id: id || uid(), ts: old ? old.ts : Date.now(), type, date: F('f-date').value || today(), note: F('f-note').value.trim(), accountId: acc.id };
       if (type === 'exchange') {
         const to = db.account[F('f-to').value], b = num(F('f-toamt').value);
         if (!b || b <= 0 || to.id === acc.id) return toast('Проверьте счета и суммы');
         Object.assign(t, { accountAmount: a, toAccountId: to.id, toAmount: b, category: 'Обмен' });
-        if (acc.currency !== to.currency) t.rt = mkRt(acc.currency, to.currency, a / b);
+        if (acc.currency !== to.currency) t.rt = mkRt(acc.currency, to.currency, a / b, old);
       } else {
         const cur = F('f-cur').value;
         Object.assign(t, { category: F('f-cat').value.trim() || 'Другое', opCurrency: cur, opAmount: a });
@@ -296,7 +311,7 @@ function txForm(id) {
         else {
           let b = num(F('f-accamt').value);
           if (!b) { const mk = rate(cur, acc.currency); if (!mk) return toast('Введите фактическую сумму'); b = a * mk; }
-          t.accountAmount = b; t.rt = mkRt(acc.currency, cur, b / a);
+          t.accountAmount = b; t.rt = mkRt(acc.currency, cur, b / a, old);
         }
       }
       put('tx', t); closeSheet(); render(); hap();
