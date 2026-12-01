@@ -59,20 +59,27 @@ async function voice(body: any) {
   if (body.audio) parts.push({ inline_data: { mime_type: body.mime || "audio/wav", data: body.audio } });
   else parts.push({ text: "Запись: " + String(body.text ?? "") });
   const req = JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0 } });
-  let j: any = null, lastErr = "Ошибка Gemini";
-  for (const model of MODELS) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_KEY },
-      body: req,
-    });
-    const res = await r.json().catch(() => ({}));
-    if (r.ok) { j = res; break; }
-    lastErr = res?.error?.message ?? `Gemini HTTP ${r.status}`;
-    if (r.status === 429) throw new Error("Исчерпан бесплатный лимит Gemini, попробуйте позже");
-    // модель недоступна или не найдена — пробуем следующую; другие ошибки (ключ и т.п.) — сразу наружу
-    if (!(r.status === 404 || /not found|no longer available|not supported|deprecated|unavailable/i.test(lastErr))) throw new Error(lastErr);
+  let j: any = null, lastErr = "Ошибка Gemini", busy = false;
+  // До двух проходов по списку моделей: перегруженную или недоступную модель пропускаем, во втором проходе — после паузы.
+  outer: for (let round = 0; round < 2; round++) {
+    if (round > 0) { if (!busy) break; await new Promise((r) => setTimeout(r, 1500)); }
+    busy = false;
+    for (const model of MODELS) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_KEY },
+        body: req,
+      });
+      const res = await r.json().catch(() => ({}));
+      if (r.ok) { j = res; break outer; }
+      lastErr = res?.error?.message ?? `Gemini HTTP ${r.status}`;
+      if (r.status === 503 || r.status === 500 || /high demand|overloaded|try again later|unavailable/i.test(lastErr)) { busy = true; continue; }
+      if (r.status === 429) throw new Error("Исчерпан бесплатный лимит Gemini, попробуйте позже");
+      if (r.status === 404 || /not found|no longer available|not supported|deprecated/i.test(lastErr)) continue;
+      throw new Error(lastErr);
+    }
   }
+  if (!j && busy) throw new Error("Gemini сейчас перегружен (бесплатный тариф). Попробуйте через минуту или введите вручную");
   if (!j) throw new Error(lastErr);
   const txt = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("") || "{}";
   return JSON.parse(txt.replace(/^```json|```$/g, "").trim());
