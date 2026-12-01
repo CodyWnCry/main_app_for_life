@@ -108,7 +108,18 @@ async function boot() {
       try {
         const r = await api('list'), nd = {}; KINDS.forEach(k => nd[k] = {});
         r.rows.forEach(x => { if (nd[x.kind]) nd[x.kind][x.id] = x.data; });
-        db = nd; persist(); render(); setSync(true);
+        // Один раз на устройство: переносим в облако то, что было записано в локальном режиме.
+        // Записи, которые уже есть в облаке, не трогаем — так данные с разных устройств объединяются.
+        const MK = 'life_migrated_' + UID;
+        let migrated = false; try { migrated = !!localStorage.getItem(MK); } catch (e) {}
+        if (!migrated) {
+          const up = [];
+          KINDS.forEach(k => Object.keys(db[k] || {}).forEach(id => { if (!nd[k][id]) { nd[k][id] = db[k][id]; up.push({ kind: k, id, data: db[k][id] }); } }));
+          db = nd;
+          if (up.length) { for (let i = 0; i < up.length; i += 200) outbox.push({ action: 'save', payload: { rows: up.slice(i, i + 200) } }); persist(); await flush(); toast('Данные с этого устройства перенесены в облако: ' + up.length); }
+          if (!outbox.length) { try { localStorage.setItem(MK, '1'); } catch (e) {} }
+        } else db = nd;
+        persist(); render(); setSync(true);
       } catch (e) { setSync(false, e.message); toast('Нет связи с облаком — нажмите на значок вверху справа'); }
     }
   }
