@@ -85,6 +85,44 @@ async function voice(body: any) {
   return JSON.parse(txt.replace(/^```json|```$/g, "").trim());
 }
 
+// ---------- Курсы валют ----------
+// Основной источник — Google Таблица с формулами GOOGLEFINANCE("CURRENCY:USDxxx") (данные Google Finance / Morningstar).
+// USDT — CoinGecko. Запасной источник для всех фиатных валют — open.er-api.com (обновляется раз в сутки).
+const SHEET_ID = Deno.env.get("RATES_SHEET_ID") ?? "1H-YZlyXLoCqXY6ziUENbP1M_7I93DMVlYwj0wRfHlhE";
+let ratesCache: { at: number; data: any } | null = null;
+
+function parseSheetCsv(csv: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const line of csv.split(/\r?\n/)) {
+    const m = line.match(/^"?([A-Z]{3,4})"?\s*,\s*"?([0-9][0-9\s.,]*)"?/);
+    if (!m) continue;
+    const v = parseFloat(m[2].replace(/\s/g, "").replace(",", "."));
+    if (v > 0) out[m[1]] = v;
+  }
+  return out;
+}
+
+async function getRates() {
+  if (ratesCache && Date.now() - ratesCache.at < 5 * 60 * 1000) return ratesCache.data;
+  const get = (u: string) => fetch(u, { redirect: "follow" }).then((r) => (r.ok ? r : Promise.reject(new Error("HTTP " + r.status))));
+  const [sheet, er, cg] = await Promise.allSettled([
+    get(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv`).then((r) => r.text()),
+    get("https://open.er-api.com/v6/latest/USD").then((r) => r.json()),
+    get("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=usd").then((r) => r.json()),
+  ]);
+  const per: Record<string, number> = { USD: 1 };
+  const sources: Record<string, string> = { USD: "base" };
+  if (er.status === "fulfilled" && er.value?.rates) for (const [k, v] of Object.entries(er.value.rates)) { per[k] = Number(v); sources[k] = "er-api"; }
+  const google = sheet.status === "fulfilled" ? parseSheetCsv(sheet.value) : {};
+  for (const [k, v] of Object.entries(google)) { per[k] = v; sources[k] = "google"; }
+  const t = cg.status === "fulfilled" ? Number(cg.value?.tether?.usd) : 0;
+  if (t > 0) { per.USDT = 1 / t; sources.USDT = "coingecko"; }
+  if (Object.keys(per).length < 3) throw new Error("Не удалось получить курсы ни из одного источника");
+  const data = { ts: Date.now(), per, sources, google: Object.keys(google).length };
+  ratesCache = { at: Date.now(), data };
+  return data;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -94,6 +132,8 @@ Deno.serve(async (req) => {
     const uid = String(user.id);
 
     switch (body.action) {
+      case "rates":
+        return json(await getRates());
       case "ping":
         return json({ ok: true, user: uid, gemini: !!GEMINI_KEY });
       case "list": {

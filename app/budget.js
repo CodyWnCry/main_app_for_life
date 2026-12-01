@@ -373,6 +373,13 @@ ACT.rec = async () => {
 };
 
 /* ======================= КУРСЫ ======================= */
+function srcLine() {
+  if (!rates || !rates.sources) return 'Источник: ExchangeRate-API и CoinGecko.';
+  const by = {}; Object.keys(CUR).forEach(c => { const s = rateSrc(c); if (s && s !== 'base') (by[s] = by[s] || []).push(c); });
+  const parts = Object.entries(by).map(([s, cs]) => `${SRC_NAMES[s] || s}: ${cs.join(', ')}`);
+  const er = by['er-api'] ? ' <a href="https://www.exchangerate-api.com" target="_blank" style="color:inherit">Rates By Exchange Rate API</a>.' : '';
+  return 'Источники — ' + parts.join(' · ') + '.' + er + (by['er-api'] && by.google ? ' ExchangeRate-API — запасной источник, обновляется раз в сутки.' : '');
+}
 VIEWS.rates = function () {
   const pairs = S().pairs;
   const upd = rates ? new Date(rates.ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -382,12 +389,12 @@ VIEWS.rates = function () {
       <div class="amt"><span class="rate-v">${rfmt(r)}</span> ${sym(b)}${chg != null && Math.abs(chg) >= 0.005 ? `<small class="${chg >= 0 ? 'pos' : 'neg'}">${chg > 0 ? '+' : ''}${nf(chg, 2)}%</small>` : ''}</div>
       <button data-act="delPair" data-i="${i}" style="color:var(--tx2);padding:6px">${icon('x', 16)}</button></div>`;
   }).join('');
-  return head('Курсы', `Обновлено в ${upd} · раз в час`) +
+  return head('Курсы', `Обновлено в ${upd} · каждые 15 минут`) +
     `<div class="card"><h2>Пары</h2>${cards || '<div class="empty">Добавьте пару</div>'}
       <div class="two"><button class="btn small ghost" data-act="addPair" style="margin-top:10px">${icon('plus', 16)} Пара</button><button class="btn small" data-act="refreshRates" style="margin-top:10px">${icon('refresh', 16)} Обновить</button></div></div>
      <div class="card"><h2>Конвертер</h2><div class="two"><input id="cv-a" inputmode="decimal" placeholder="Сумма" value="100" oninput="conv()"><select id="cv-f" onchange="conv()">${curOpts('USD')}</select></div>
       <div class="two" style="margin-top:8px"><div class="rate-v" id="cv-r" style="align-self:center">—</div><select id="cv-t" onchange="conv()">${curOpts('THB')}</select></div></div>
-     <p class="sub" style="padding:0 6px">Источники: open.er-api.com (фиат) и CoinGecko (USDT). Это рыночные курсы, не курсы банков и обменников.</p>`;
+     <p class="sub" style="padding:0 6px">${srcLine()} Это рыночные курсы, не курсы банков и обменников.</p>`;
 };
 window.conv = () => {
   const a = num($('#cv-a').value), f = $('#cv-f').value, t = $('#cv-t').value, r = rate(f, t);
