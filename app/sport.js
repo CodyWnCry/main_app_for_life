@@ -109,7 +109,7 @@ async function boot() {
         const r = await api('list'), nd = {}; KINDS.forEach(k => nd[k] = {});
         r.rows.forEach(x => { if (nd[x.kind]) nd[x.kind][x.id] = x.data; });
         db = nd; persist(); render(); setSync(true);
-      } catch (e) { setSync(false); toast('Нет связи с облаком: ' + e.message); }
+      } catch (e) { setSync(false, e.message); toast('Нет связи с облаком — нажмите на значок вверху справа'); }
     }
   }
 }

@@ -1,9 +1,8 @@
 // Supabase Edge Function "api"
-// Делает три вещи: проверяет, что запрос пришёл из вашего Telegram, хранит данные, разбирает голос через Gemini.
+// Проверяет подпись Telegram (каждый пользователь видит только свои данные), хранит данные, разбирает голос через Gemini.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const BOT_TOKEN = Deno.env.get("BOT_TOKEN") ?? "";
-const ALLOWED = (Deno.env.get("ALLOWED_USER_IDS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -72,11 +71,12 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json();
     const user = await verify(body.initData ?? "");
-    if (!user) return json({ error: "Не удалось проверить Telegram (откройте приложение через бота)" }, 401);
-    if (ALLOWED.length && !ALLOWED.includes(String(user.id))) return json({ error: "Доступ закрыт для этого аккаунта" }, 403);
+    if (!user) return json({ error: BOT_TOKEN ? "Подпись Telegram не сошлась: проверьте, что BOT_TOKEN — токен именно этого бота" : "На сервере не задан BOT_TOKEN" }, 401);
     const uid = String(user.id);
 
     switch (body.action) {
+      case "ping":
+        return json({ ok: true, user: uid, gemini: !!GEMINI_KEY });
       case "list": {
         const rows: any[] = [];
         for (let from = 0; ; from += 1000) {

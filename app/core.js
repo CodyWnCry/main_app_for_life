@@ -79,16 +79,46 @@ async function flush() {
   if (!REMOTE || flushing) return;
   flushing = true;
   try { while (outbox.length) { await api(outbox[0].action, outbox[0].payload); outbox.shift(); persist(); } setSync(true); }
-  catch (e) { setSync(false); }
+  catch (e) { setSync(false, e.message); }
   flushing = false;
 }
 async function api(action, payload) {
-  const r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ initData: tg.initData, action }, payload || {})) });
+  let r;
+  try { r = await fetch(CFG.API_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ initData: tg.initData, action }, payload || {})) }); }
+  catch (e) { throw new Error('Сервер не отвечает (' + e.message + '). Частая причина: у функции включён «Verify JWT» или неверный адрес API_URL'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  if (!r.ok) throw new Error((j.error || j.msg || j.message || 'ошибка') + ' (HTTP ' + r.status + ')');
   return j;
 }
-function setSync(ok) { const el = $('#sync'); if (!el) return; el.classList.toggle('err', !ok); el.textContent = ok ? '☁︎ синхр.' : '⚠︎ не отправлено'; }
+/* ---------- статус облака ---------- */
+const SYNC = { ok: null, err: '', at: 0 };
+function syncLabel() { return !REMOTE ? '📱 локально' : SYNC.ok === false ? '⚠︎ нет связи' : '☁︎ синхр.'; }
+function setSync(ok, err) {
+  SYNC.ok = ok; SYNC.err = ok ? '' : (err || SYNC.err); SYNC.at = Date.now();
+  const el = $('#sync'); if (!el) return; el.classList.toggle('err', ok === false); el.textContent = syncLabel();
+}
+function diagHtml() {
+  const yes = v => v ? '<b class="pos">да</b>' : '<b class="neg">нет</b>';
+  const inTg = !!(tg && tg.initData);
+  let hint = '';
+  if (!inTg) hint = 'Приложение открыто не через бота. Откройте его кнопкой меню в своём боте в Telegram.';
+  else if (!CFG.API_URL) hint = 'В файле config.js не указан адрес сервера (API_URL). Пока данные хранятся только на этом устройстве.';
+  else if (SYNC.ok === false) hint = 'Ошибка ниже. Скопируйте её и отправьте мне.';
+  else if (SYNC.ok) hint = 'Всё работает: данные сохраняются в облаке.';
+  return `<h3>Связь с облаком</h3><div class="card">
+    <div class="row"><div class="grow">Открыто через Telegram</div>${yes(inTg)}</div>
+    <div class="row"><div class="grow">Ваш Telegram ID</div><b>${esc(UID)}</b></div>
+    <div class="row"><div class="grow">Адрес сервера задан</div>${yes(CFG.API_URL)}</div>
+    <div class="row"><div class="grow">Связь с сервером</div>${SYNC.ok == null ? '<b>—</b>' : yes(SYNC.ok)}</div>
+    <div class="row"><div class="grow">Не отправлено изменений</div><b>${outbox.length}</b></div></div>
+    ${hint ? `<div class="info">${esc(hint)}</div>` : ''}
+    ${SYNC.err ? `<div class="info" style="user-select:text;-webkit-user-select:text;color:var(--red)">${esc(SYNC.err)}</div>` : ''}
+    ${REMOTE ? `<button class="btn" data-act="diagTest">Проверить связь</button>` : ''}<button class="btn ghost" data-act="closeSheet">Закрыть</button>`;
+}
+async function diagTest() {
+  try { await api('ping'); setSync(true); await flush(); } catch (e) { setSync(false, e.message); }
+  const sh = document.querySelector('.sheet'); if (sh) sh.innerHTML = '<div class="grab"></div>' + diagHtml();
+}
 
 /* ---------- настройки ---------- */
 const DEFAULT_PAIRS = [['USD', 'RUB'], ['USD', 'THB'], ['RUB', 'USDT'], ['USD', 'USDT'], ['RUB', 'BYN'], ['BYN', 'RUB']];
@@ -200,7 +230,7 @@ const state = {
 };
 const TABS = [['budget', 'Бюджет', 'wallet'], ['rates', 'Курсы', 'trend'], ['meds', 'Лекарства', 'pill'], ['diary', 'Дневник', 'smile'], ['sport', 'Спорт', 'dumb'], ['tasks', 'Дела', 'tasks']];
 const VIEWS = {}, ACT = {};
-const head = (title, sub) => `<div class="head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><span class="sync" id="sync">${REMOTE ? '☁︎ синхр.' : '📱 локально'}</span></div>`;
+const head = (title, sub) => `<div class="head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><button class="sync ${SYNC.ok === false ? 'err' : ''}" id="sync" data-act="diag">${syncLabel()}</button></div>`;
 function render() {
   document.body.dataset.tab = state.tab;
   $('#nav').innerHTML = TABS.map(([k, l, i], n) => `<button class="${state.tab === k ? 'on' : ''}" data-act="tab" data-k="${k}">${tile(i, GR[n], 32)}<span>${l}</span></button>`).join('');
@@ -217,6 +247,8 @@ document.addEventListener('click', e => {
   const h = ACT[t.dataset.act]; if (h) h(t, e);
 });
 ACT.closeSheet = () => closeTop();
+ACT.diag = () => openSheet(diagHtml());
+ACT.diagTest = () => diagTest();
 ACT.pickEmoji = t => { const f = t.closest('form'); if (f && f.elements.icon) f.elements.icon.value = t.dataset.e; };
 ACT.tab = t => { state.tab = t.dataset.k; render(); window.scrollTo(0, 0); hap(); };
 ACT.nav = t => { state[t.dataset.k] = addDays(state[t.dataset.k], +t.dataset.n); render(); };

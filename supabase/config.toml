@@ -1,0 +1,3 @@
+[functions.api]
+# Авторизацию делает сама функция по подписи Telegram, поэтому JWT от Supabase не нужен.
+verify_jwt = false
