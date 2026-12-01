@@ -14,10 +14,36 @@ function balances() {
   return b;
 }
 function mkRt(cur, unit, actual) { return { cur, per: unit, actual, market: rate(unit, cur) }; }
+// Цвет потери на курсе: до 5% — зелёный, 5–7% — жёлтый, от 7% — красный
+const lossCls = l => l == null ? '' : l < 5 ? 'pos' : l < 7 ? 'warn' : 'neg';
 function rateLine(cur, unit, actual, market, income) {
   const d = market ? (actual / market - 1) * 100 : null;
-  const bad = d != null && (income ? d < 0 : d > 0);
-  return `<b>Ваш курс:</b> 1 ${unit} = ${rfmt(actual)} ${sym(cur)}` + (market ? ` · рынок ${rfmt(market)} · <span class="${bad ? 'neg' : 'pos'}">${d > 0 ? '+' : ''}${nf(d, 2)}%</span>` : '');
+  const loss = d == null ? null : income ? -d : d; // >0 — потеря, <0 — выгода
+  return `<b>Ваш курс:</b> 1 ${unit} = ${rfmt(actual)} ${sym(cur)}` + (market ? ` · рынок ${rfmt(market)} · <span class="${lossCls(loss)}">${d > 0 ? '+' : ''}${nf(d, 2)}%</span>` : '');
+}
+// Потеря на курсе по одной операции: сколько отдали/получили против рыночного курса (в валюте счёта)
+function txLoss(t) {
+  const r = t.rt; if (!r || !r.market || !r.actual || !t.accountAmount) return null;
+  const units = t.accountAmount / r.actual, fair = units * r.market;
+  return { cur: r.cur, fair, loss: t.type === 'income' ? fair - t.accountAmount : t.accountAmount - fair };
+}
+function lossStats(filter, base) {
+  let loss = 0, fair = 0, n = 0;
+  list('tx').forEach(t => {
+    if (!filter(t)) return; const x = txLoss(t); if (!x) return;
+    const l = convert(x.loss, x.cur, base), f = convert(x.fair, x.cur, base); if (l == null || f == null) return;
+    loss += l; fair += f; n++;
+  });
+  return { loss, fair, n, pct: fair ? loss / fair * 100 : null };
+}
+function lossCard(base) {
+  const byAcc = t => !state.fAcc || t.accountId === state.fAcc || t.toAccountId === state.fAcc;
+  const m = lossStats(t => byAcc(t) && t.date.slice(0, 7) === state.bMonth, base), all = lossStats(byAcc, base);
+  if (!all.n) return '';
+  const box = (title, x) => `<div><small>${title}</small>${x.n ? `<b class="${lossCls(x.pct)}">${x.pct > 0 ? '−' : '+'}${nf(Math.abs(x.pct), 2)}%</b><small>${x.loss > 0 ? 'потеряно' : 'выгода'} ≈ ${nf(Math.abs(x.loss), 0)} ${sym(base)} · ${x.n} опер.</small>` : '<b>—</b><small>нет операций</small>'}</div>`;
+  return `<div class="card"><h2>Потери на курсе${state.fAcc ? ' · ' + esc(db.account[state.fAcc].name) : ''}</h2>
+    <div class="stat" style="margin-top:0">${box(monthTitle(state.bMonth), m)}${box('За всё время', all)}</div>
+    <small style="display:block;margin-top:8px">Сколько вы теряете, когда обмениваете или платите в другой валюте по курсу хуже рыночного. Считаются все операции с разными валютами.</small></div>`;
 }
 
 VIEWS.budget = function () {
@@ -46,7 +72,7 @@ VIEWS.budget = function () {
   const rows = txs.slice(0, state.txLimit).map(txRow).join('');
   const more = txs.length > state.txLimit ? `<button class="btn ghost" data-act="moreTx">Показать ещё</button>` : '';
   const filt = (state.fAcc || state.fCat) ? `<div class="chips2">${state.fAcc ? `<button class="fchip" data-act="clearFilt" data-k="fAcc">${esc(db.account[state.fAcc].name)} ✕</button>` : ''}${state.fCat ? `<button class="fchip" data-act="clearFilt" data-k="fCat">${esc(state.fCat)} ✕</button>` : ''}</div>` : '';
-  return head('Бюджет', fmtDate(today())) + hero + accHtml + donutCard(base) +
+  return head('Бюджет', fmtDate(today())) + hero + accHtml + lossCard(base) + donutCard(base) +
     `<div class="card"><div class="card-h"><h2>Операции${state.fAcc ? ' · ' + esc(db.account[state.fAcc].name) : ''}</h2><button class="btn small ghost" data-act="catManager">Категории</button></div>${filt}${rows || '<div class="empty">Операций нет.<br>Нажмите + или 🎤</div>'}${more}</div>` +
     `<button class="fab mic" data-act="micFab">${icon('mic', 22)}</button><button class="fab" data-act="addTx">${icon('plus', 26)}</button>`;
 };
