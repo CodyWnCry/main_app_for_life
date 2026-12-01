@@ -4,7 +4,10 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const BOT_TOKEN = Deno.env.get("BOT_TOKEN") ?? "";
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
-const MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
+// Модели по порядку: если какая-то недоступна аккаунту, пробуем следующую.
+// gemini-flash-latest — псевдоним Google, который сам переключается на свежую Flash-модель.
+const MODELS = [Deno.env.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+  .filter((m, i, a): m is string => !!m && a.indexOf(m) === i);
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
 const cors = {
@@ -55,13 +58,22 @@ async function voice(body: any) {
   const parts: any[] = [{ text: prompt }];
   if (body.audio) parts.push({ inline_data: { mime_type: body.mime || "audio/wav", data: body.audio } });
   else parts.push({ text: "Запись: " + String(body.text ?? "") });
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_KEY },
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j?.error?.message ?? "Ошибка Gemini");
+  const req = JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0 } });
+  let j: any = null, lastErr = "Ошибка Gemini";
+  for (const model of MODELS) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_KEY },
+      body: req,
+    });
+    const res = await r.json().catch(() => ({}));
+    if (r.ok) { j = res; break; }
+    lastErr = res?.error?.message ?? `Gemini HTTP ${r.status}`;
+    if (r.status === 429) throw new Error("Исчерпан бесплатный лимит Gemini, попробуйте позже");
+    // модель недоступна или не найдена — пробуем следующую; другие ошибки (ключ и т.п.) — сразу наружу
+    if (!(r.status === 404 || /not found|no longer available|not supported|deprecated|unavailable/i.test(lastErr))) throw new Error(lastErr);
+  }
+  if (!j) throw new Error(lastErr);
   const txt = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("") || "{}";
   return JSON.parse(txt.replace(/^```json|```$/g, "").trim());
 }
