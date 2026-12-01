@@ -1,0 +1,118 @@
+// Supabase Edge Function "api"
+// Делает три вещи: проверяет, что запрос пришёл из вашего Telegram, хранит данные, разбирает голос через Gemini.
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const BOT_TOKEN = Deno.env.get("BOT_TOKEN") ?? "";
+const ALLOWED = (Deno.env.get("ALLOWED_USER_IDS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+const MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
+const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "content-type, authorization, apikey, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { ...cors, "content-type": "application/json" } });
+
+async function hmac(key: Uint8Array, data: string): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(data)));
+}
+
+// Проверка подписи Telegram (initData)
+async function verify(initData: string) {
+  if (!initData || !BOT_TOKEN) return null;
+  const p = new URLSearchParams(initData);
+  const hash = p.get("hash");
+  p.delete("hash");
+  if (!hash) return null;
+  const dcs = [...p.entries()].map(([k, v]) => `${k}=${v}`).sort().join("\n");
+  const secret = await hmac(new TextEncoder().encode("WebAppData"), BOT_TOKEN);
+  const sig = await hmac(secret, dcs);
+  const hex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex !== hash) return null;
+  const age = Date.now() / 1000 - Number(p.get("auth_date") ?? 0);
+  if (age > 60 * 60 * 24 * 7) return null;
+  try { return JSON.parse(p.get("user") ?? "null"); } catch { return null; }
+}
+
+async function voice(body: any) {
+  if (!GEMINI_KEY) throw new Error("На сервере не задан GEMINI_API_KEY");
+  const ctx = body.context ?? {};
+  const prompt = `Ты помощник бюджета. Пользователь говорит или пишет одну финансовую операцию (по-русски, возможны английские слова).
+Сегодня: ${ctx.today}. Счета пользователя: ${JSON.stringify(ctx.accounts ?? [])}. Известные категории: ${JSON.stringify(ctx.categories ?? [])}.
+Валюты: RUB, BYN, THB, USD, USDT, EUR, KZT, UAH ("бат/баты"=THB, "доллары/бакс"=USD, "рубли"=RUB, "белорусские рубли"=BYN).
+Верни ТОЛЬКО JSON такого вида:
+{"transcript":"что услышал дословно","type":"expense|income|exchange","amount":число или null,"currency":"код валюты операции","account":"имя счёта СТРОГО из списка или null","account_amount":число или null,"to_account":"имя счёта из списка или null","to_amount":число или null,"category":"категория или null","note":"короткая заметка или null","date":"YYYY-MM-DD"}
+Правила:
+- expense = трата, income = доход, exchange = обмен/покупка одной валюты за другую (купил доллары за рубли, снял бат и т.п.).
+- Для expense/income: amount и currency — сумма и валюта самой операции; account_amount — сколько фактически списано/зачислено в валюте СЧЁТА (если названо), иначе null.
+- Для exchange: account — счёт, откуда списали; account_amount — сколько списали; to_account — куда зачислили; to_amount — сколько получили. Если названа только валюта и сумма, подбери счёт с такой валютой из списка.
+- Если счёт упомянут по валюте ("с рублёвого счёта") — выбери подходящий по валюте из списка.
+- Если дата не названа — сегодня; "вчера" — вчерашняя дата.
+- Категорию выбирай из известных, если подходит; иначе придумай короткую.`;
+  const parts: any[] = [{ text: prompt }];
+  if (body.audio) parts.push({ inline_data: { mime_type: body.mime || "audio/wav", data: body.audio } });
+  else parts.push({ text: "Запись: " + String(body.text ?? "") });
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_KEY },
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0 } }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j?.error?.message ?? "Ошибка Gemini");
+  const txt = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("") || "{}";
+  return JSON.parse(txt.replace(/^```json|```$/g, "").trim());
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const body = await req.json();
+    const user = await verify(body.initData ?? "");
+    if (!user) return json({ error: "Не удалось проверить Telegram (откройте приложение через бота)" }, 401);
+    if (ALLOWED.length && !ALLOWED.includes(String(user.id))) return json({ error: "Доступ закрыт для этого аккаунта" }, 403);
+    const uid = String(user.id);
+
+    switch (body.action) {
+      case "list": {
+        const rows: any[] = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await sb.from("records").select("kind,id,data").eq("user_id", uid).range(from, from + 999);
+          if (error) throw error;
+          rows.push(...(data ?? []));
+          if (!data || data.length < 1000) break;
+        }
+        return json({ rows });
+      }
+      case "save": {
+        const now = new Date().toISOString();
+        const rows = (body.rows ?? []).map((r: any) => ({ user_id: uid, kind: String(r.kind), id: String(r.id), data: r.data, updated_at: now }));
+        if (rows.length) {
+          const { error } = await sb.from("records").upsert(rows, { onConflict: "user_id,kind,id" });
+          if (error) throw error;
+        }
+        return json({ ok: true });
+      }
+      case "delete": {
+        const byKind: Record<string, string[]> = {};
+        for (const r of body.rows ?? []) (byKind[r.kind] ??= []).push(String(r.id));
+        for (const [kind, ids] of Object.entries(byKind)) {
+          for (let i = 0; i < ids.length; i += 200) {
+            const { error } = await sb.from("records").delete().eq("user_id", uid).eq("kind", kind).in("id", ids.slice(i, i + 200));
+            if (error) throw error;
+          }
+        }
+        return json({ ok: true });
+      }
+      case "voice":
+        return json(await voice(body));
+      default:
+        return json({ error: "unknown action" }, 400);
+    }
+  } catch (e) {
+    return json({ error: String((e as any)?.message ?? e) }, 500);
+  }
+});
