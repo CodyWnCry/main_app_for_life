@@ -131,23 +131,35 @@ const per = c => rates && rates.per && rates.per[c];
 function rate(a, b) { if (a === b) return 1; const pa = per(a), pb = per(b); return pa && pb ? pb / pa : null; } // сколько b в 1 a
 function prevRate(a, b) { const p = rates && rates.prev; return p && p[a] && p[b] ? p[b] / p[a] : null; }
 function convert(amount, from, to) { const r = rate(from, to); return r == null ? null : amount * r; }
+// Курсы обновляются раз в 15 минут. С облаком — через сервер (Google Finance из таблицы + CoinGecko для USDT,
+// запасной источник open.er-api.com). Без облака — напрямую из open.er-api.com и CoinGecko.
+const RATES_TTL = 15 * 60e3;
 async function fetchRates(force) {
-  if (!force && rates && Date.now() - rates.ts < 3600e3) return false;
+  if (!force && rates && Date.now() - rates.ts < RATES_TTL) return false;
   try {
-    const [a, b] = await Promise.all([
-      fetch('https://open.er-api.com/v6/latest/USD').then(r => r.json()),
-      fetch('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=usd').then(r => r.json()).catch(() => null)
-    ]);
-    if (!a || !a.rates) throw new Error('нет данных');
-    const p = Object.assign({}, a.rates); p.USD = 1;
-    const t = b && b.tether && b.tether.usd; p.USDT = 1 / (t || 1);
-    const prev = rates && rates.per && Date.now() - rates.ts > 600e3 ? rates.per : (rates && rates.prev);
-    rates = { ts: Date.now(), per: p, prev: prev || null };
+    let p, sources = null;
+    if (REMOTE) {
+      try { const r = await api('rates'); p = r.per; sources = r.sources; } catch (e) { p = null; }
+    }
+    if (!p) {
+      const [a, b] = await Promise.all([
+        fetch('https://open.er-api.com/v6/latest/USD').then(r => r.json()),
+        fetch('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=usd').then(r => r.json()).catch(() => null)
+      ]);
+      if (!a || !a.rates) throw new Error('нет данных');
+      p = Object.assign({}, a.rates); p.USD = 1;
+      const t = b && b.tether && b.tether.usd; if (t) p.USDT = 1 / t;
+      sources = {}; Object.keys(p).forEach(k => sources[k] = 'er-api'); if (t) sources.USDT = 'coingecko';
+    }
+    const prev = rates && rates.per && Date.now() - rates.ts > 10 * 60e3 ? rates.per : (rates && rates.prev);
+    rates = { ts: Date.now(), per: p, sources, prev: prev || null };
     try { localStorage.setItem('life_rates', JSON.stringify(rates)); } catch (e) {}
     return true;
   } catch (e) { if (force) toast('Не удалось обновить курсы'); return false; }
 }
-setInterval(async () => { if (await fetchRates()) { const ae = document.activeElement; if (!ae || !/INPUT|TEXTAREA|SELECT/.test(ae.tagName)) render(); } }, 3600e3);
+const SRC_NAMES = { google: 'Google Finance', 'er-api': 'ExchangeRate-API', coingecko: 'CoinGecko', base: '' };
+const rateSrc = c => (rates && rates.sources && rates.sources[c]) || '';
+setInterval(async () => { if (await fetchRates()) { const ae = document.activeElement; if (!ae || !/INPUT|TEXTAREA|SELECT/.test(ae.tagName)) render(); } }, RATES_TTL);
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && await fetchRates()) { const ae = document.activeElement; if (!ae || !/INPUT|TEXTAREA|SELECT/.test(ae.tagName)) render(); } });
 
 /* ---------- окна, тосты, подтверждения ---------- */
