@@ -1,11 +1,11 @@
 :root{
   --bg:#f2f2f7;--card:rgba(255,255,255,.74);--card-b:rgba(255,255,255,.95);--tx:#15151a;--tx2:#6e6e7a;
   --line:rgba(0,0,0,.07);--shadow:0 10px 34px rgba(30,30,70,.09);--input:rgba(120,120,140,.12);
-  --c1:#34c759;--c2:#30d5c8;--red:#ff453a;--green:#26a84a;
+  --c1:#34c759;--c2:#30d5c8;--red:#ff453a;--green:#26a84a;--yellow:#d99a00;
 }
 html.dark,body.dark{
   --bg:#000;--card:rgba(44,44,56,.62);--card-b:rgba(255,255,255,.09);--tx:#f5f5f7;--tx2:#9d9daa;
-  --line:rgba(255,255,255,.08);--shadow:0 10px 34px rgba(0,0,0,.45);--input:rgba(255,255,255,.09);--green:#32d74b;
+  --line:rgba(255,255,255,.08);--shadow:0 10px 34px rgba(0,0,0,.45);--input:rgba(255,255,255,.09);--green:#32d74b;--yellow:#ffd60a;
 }
 body[data-tab=budget]{--c1:#34c759;--c2:#30d5c8}
 body[data-tab=rates]{--c1:#0a84ff;--c2:#5e5ce6}
@@ -61,7 +61,7 @@ small,.sub{color:var(--tx2);font-size:13px}
 .grow small{display:block}
 .amt{text-align:right;font-weight:600;white-space:nowrap}
 .amt small{display:block;font-weight:400}
-.pos{color:var(--green)}.neg{color:var(--red)}
+.pos{color:var(--green)}.neg{color:var(--red)}.warn{color:var(--yellow)}
 .rt{font-size:12px;color:var(--tx2);margin-top:2px}
 .empty{padding:22px;text-align:center;color:var(--tx2)}
 
